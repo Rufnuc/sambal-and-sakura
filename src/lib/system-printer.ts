@@ -12,7 +12,7 @@ export function printPage(path: string): Promise<void> {
     frame.setAttribute("aria-hidden", "true");
     frame.tabIndex = -1;
     // Off-screen but laid out at receipt width (a 0x0 or hidden frame can print blank).
-    frame.style.cssText = "position:fixed;left:-10000px;top:0;width:80mm;height:200px;border:0;";
+    frame.style.cssText = "position:fixed;left:-10000px;top:0;width:72mm;height:200px;border:0;";
     let finished = false;
     const finish = (err?: Error) => {
       if (finished) return;

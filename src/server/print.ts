@@ -10,6 +10,8 @@ import { formatAddress } from "@/lib/site-content";
 import { SITE_URL } from "@/lib/site-url";
 import { getSiteContent } from "@/server/site-content";
 import { getOnlineDiscount, activeOnlineDiscount, onlineDiscountMessage } from "@/server/config";
+import { getReceiptLogo } from "@/server/brand";
+import { renderBookingTicket } from "@/server/ticket";
 import { renderKitchenTicket, renderCancelTicket, renderCustomerReceipt, sampleTicketOrder, cashDue, FLAG_TEXT, type TicketOrder } from "@/server/ticket";
 import { log, alertOwner } from "@/server/log";
 
@@ -214,10 +216,12 @@ export async function printTest(): Promise<PrintResult> {
 const RECENT_MS = 3 * 3600_000;        // only tickets for orders from the last 3 hours
 const CLOUD_GRACE_MS = 2 * 60_000;     // with a cloud printer, give it 2 minutes before the tablet steps in
 
-export interface TabletJob { orderId: string; kind: "order" | "cancel"; bytes: string /* base64 ESC/POS */ }
+// orderId holds the booking reference for the booking kinds.
+export type TabletJobKind = "order" | "cancel" | "booking" | "booking-cancel";
+export interface TabletJob { orderId: string; kind: TabletJobKind; bytes: string /* base64 ESC/POS */ }
 
 async function ctx() {
-  const [{ business }, od] = await Promise.all([getSiteContent(), getOnlineDiscount()]);
+  const [{ business }, od, logo] = await Promise.all([getSiteContent(), getOnlineDiscount(), getReceiptLogo()]);
   const online = activeOnlineDiscount(od);
   const website = SITE_URL.replace(/^https?:\/\//, "");
   return {
@@ -228,6 +232,7 @@ async function ctx() {
     qrLabel: business.googleReviewUrl ? "Enjoyed it? Scan to leave us a review" : "Scan to order direct next time",
     company: `${COMPANY.name} `,
     onlinePromo: online ? onlineDiscountMessage(online) : undefined, // "Order direct on our website and save 10%."
+    logo, // the owner's uploaded logo (Admin -> Settings -> Logo), else the built-in one
   };
 }
 
@@ -257,7 +262,39 @@ export async function receiptBytes(id: string): Promise<Buffer | null> {
 }
 
 /** Hand the tablet every ticket that still needs printing, claiming each one so nobody else prints it. */
-export async function claimTabletJobs(opts: { receipt?: boolean } = {}): Promise<TabletJob[]> {
+/** A table booking ticket ("new") or the customer's "booking cancelled" slip ("cancel"). */
+export async function bookingTicketBytes(id: string, kind: "new" | "cancel"): Promise<Buffer | null> {
+  const b = await prisma.booking.findUnique({ where: { id } });
+  return b ? renderBookingTicket(b, await ctx(), kind).toBuffer() : null;
+}
+
+/** New online bookings (and customer cancellations) from the last 3 hours that haven't printed yet. */
+async function claimBookingJobs(since: Date): Promise<TabletJob[]> {
+  const jobs: TabletJob[] = [];
+  const fresh = await prisma.booking.findMany({
+    where: { printedAt: null, createdAt: { gte: since }, status: { in: ["upcoming", "waitlist"] } },
+    select: { id: true }, orderBy: { createdAt: "asc" }, take: 20,
+  });
+  for (const b of fresh) {
+    const claimed = await prisma.booking.updateMany({ where: { id: b.id, printedAt: null }, data: { printedAt: new Date() } });
+    if (claimed.count !== 1) continue; // another device got it
+    const bytes = await bookingTicketBytes(b.id, "new");
+    if (bytes) jobs.push({ orderId: b.id, kind: "booking", bytes: bytes.toString("base64") });
+  }
+  const cancelled = await prisma.booking.findMany({
+    where: { status: "cancelled", customerCancelledAt: { gte: since }, cancelPrintedAt: null },
+    select: { id: true }, take: 20,
+  });
+  for (const b of cancelled) {
+    const claimed = await prisma.booking.updateMany({ where: { id: b.id, cancelPrintedAt: null }, data: { cancelPrintedAt: new Date() } });
+    if (claimed.count !== 1) continue;
+    const bytes = await bookingTicketBytes(b.id, "cancel");
+    if (bytes) jobs.push({ orderId: b.id, kind: "booking-cancel", bytes: bytes.toString("base64") });
+  }
+  return jobs;
+}
+
+export async function claimTabletJobs(opts: { receipt?: boolean; bookings?: boolean } = {}): Promise<TabletJob[]> {
   const since = new Date(Date.now() - RECENT_MS);
   const cloud = printerProvider() !== null;
   const waitFor = new Date(Date.now() - CLOUD_GRACE_MS);
@@ -294,11 +331,19 @@ export async function claimTabletJobs(opts: { receipt?: boolean } = {}): Promise
     const bytes = await ticketBytes(o.id, "cancel");
     if (bytes) jobs.push({ orderId: o.id, kind: "cancel", bytes: bytes.toString("base64") });
   }
+  if (opts.bookings !== false) jobs.push(...await claimBookingJobs(since));
   return jobs;
 }
 
 /** The tablet couldn't print a ticket it claimed (printer unplugged, out of paper): put it back. */
-export async function releaseTabletJob(orderId: string, kind: "order" | "cancel", error: string) {
+export async function releaseTabletJob(orderId: string, kind: TabletJobKind, error: string) {
+  if (kind === "booking" || kind === "booking-cancel") {
+    // Give it back so it prints when the printer is working again (within the 3-hour window).
+    await prisma.booking.updateMany({ where: { id: orderId }, data: kind === "booking" ? { printedAt: null } : { cancelPrintedAt: null } });
+    void alertOwner(`booking-print:${orderId}`, `The printer couldn't print ${kind === "booking" ? "new booking" : "the cancellation of booking"} ${orderId} (${error}). Check the printer and Admin -> Bookings.`);
+    log.warn("tablet_print_failed", { bookingId: orderId, kind, error: error.slice(0, 200) });
+    return;
+  }
   if (kind === "cancel") {
     await prisma.order.updateMany({ where: { id: orderId }, data: { cancelPrintedAt: null } });
     void alertOwner(`cancel-print:${orderId}`, `Order ${orderId} was CANCELLED but the tablet printer couldn't print the STOP ticket (${error}). Tell the kitchen to stop preparing it.`);

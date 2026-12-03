@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { gbp } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { OrderCancelled } from "@/components/order/order-cancelled";
 
 interface TrackData {
   order: {
@@ -16,7 +17,7 @@ interface TrackData {
     subtotal: number; deliveryFee: number; discount: number; total: number;
     onlineDiscount: number; onlineDiscountLabel: string | null; voucherCode: string | null; handoverCode: string | null;
     balanceDiscount: number; balancePaid: number;
-    paymentMethod: string; paymentStatus: string; cancelKind: string | null; cancelReason: string | null;
+    paymentMethod: string; paymentStatus: string; cancelKind: string | null; cancelReason: string | null; cancelledAt: string | null;
   };
   cancel: { can: true; secondsLeft: number } | { can: false; reason: string };
   restaurant: { phone: string; address: string };
@@ -96,6 +97,7 @@ export function TrackOrder({ id, token }: { id: string; token: string }) {
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-12 sm:px-6">
+      {cancelled ? <OrderCancelled o={o} phone={data.restaurant.phone} /> : <>
       <p className="font-medium uppercase tracking-widest text-gold-ink">Your order</p>
       <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight sm:text-4xl">
         <span className="notranslate" translate="no">{o.id}</span>
@@ -105,16 +107,7 @@ export function TrackOrder({ id, token }: { id: string; token: string }) {
         {!finished && " · this page updates by itself"}
       </p>
 
-      {cancelled ? (
-        <div className="mt-8 rounded-2xl border border-sambal/30 bg-sambal/10 p-6">
-          <p className="flex items-center gap-2 font-display text-xl font-bold text-sambal"><XCircle className="size-6" /> Order cancelled</p>
-          <p className="mt-2 text-sm">
-            {o.cancelKind === "customer" ? `You cancelled this order${o.cancelReason ? ` (${o.cancelReason})` : ""}.` : "This order was cancelled by the restaurant."}{" "}
-            {o.paymentStatus === "paid" ? "You paid by WeChat Pay, so we'll refund you." : "You haven't been charged."}
-          </p>
-        </div>
-      ) : (
-        <ol className="mt-8 flex flex-col gap-1">
+      <ol className="mt-8 flex flex-col gap-1">
           {steps.map((s, i) => {
             const done = i < current, active = i === current;
             return (
@@ -134,7 +127,7 @@ export function TrackOrder({ id, token }: { id: string; token: string }) {
             );
           })}
         </ol>
-      )}
+      </>}
 
       {o.handoverCode && !cancelled && !finished && (
         <div className="mt-6 rounded-2xl border-2 border-dashed border-gold/60 bg-gold/10 p-5 text-center">
@@ -175,7 +168,8 @@ export function TrackOrder({ id, token }: { id: string; token: string }) {
       )}
 
       <div className="mt-6 rounded-2xl border border-border bg-card p-5 shadow-sm">
-        <ul className="divide-y divide-border text-sm">
+        {cancelled && <p className="mb-2 text-sm font-semibold text-muted-foreground">What you ordered (cancelled)</p>}
+        <ul className={cn("divide-y divide-border text-sm", cancelled && "text-muted-foreground line-through decoration-sambal/40")}>
           {o.lines.map((l, i) => (
             <li key={i} className="flex justify-between gap-3 py-2"><span>{l.qty} × {l.name}</span><span>{l.unitPrice === 0 ? "Free" : gbp(l.unitPrice * l.qty)}</span></li>
           ))}

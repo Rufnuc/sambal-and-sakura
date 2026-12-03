@@ -4,6 +4,7 @@ import { getSiteContent } from "@/server/site-content";
 import { getMaxMiles } from "@/server/config";
 import { averageRating, shownSocial, intlPhone } from "@/lib/site-content";
 import { SITE_URL } from "@/lib/site-url";
+import { getBrandLogo, brandLogoPath } from "@/server/brand";
 import { optionPrices, type MenuCategoryCfg, type MenuItem } from "@/lib/data/menu";
 
 /**
@@ -40,7 +41,7 @@ const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frid
 const WEB_PLATFORMS = ["http://schema.org/DesktopWebPlatform", "http://schema.org/MobileWebPlatform"];
 
 export async function RestaurantJsonLd() {
-  const [{ business: b, reviews }, maxMiles] = await Promise.all([getSiteContent(), getMaxMiles()]);
+  const [{ business: b, reviews }, maxMiles, brand] = await Promise.all([getSiteContent(), getMaxMiles(), getBrandLogo()]);
   // Only advertise a rating if the site is actually showing reviews.
   const showRating = reviews.show && reviews.items.length > 0;
   const social = shownSocial(b);
@@ -65,7 +66,7 @@ export async function RestaurantJsonLd() {
     legalName: COMPANY.name,
     identifier: { "@type": "PropertyValue", propertyID: "Companies House company number", value: COMPANY.number },
     image: `${SITE_URL}/opengraph-image`,
-    logo: `${SITE_URL}/logo-mark.svg`,
+    logo: brand ? `${SITE_URL}${brandLogoPath(brand)}` : `${SITE_URL}/logo-mark.svg`,
     description: b.blurb,
     servesCuisine: ["Chinese", "Japanese", "Malaysian", "Asian"],
     priceRange: "££",

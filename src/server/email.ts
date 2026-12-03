@@ -2,6 +2,9 @@ import { prisma } from "@/server/db";
 import { isUniqueViolation } from "@/server/ids";
 import { ukParts, ukToUtc } from "@/server/order-time";
 import { log, errInfo, alertOwner } from "@/server/log";
+import { getBrandLogo, brandLogoPath } from "@/server/brand";
+import { BRAND_LOGO_SLOT, BRAND_NAME_OPEN, BRAND_NAME_CLOSE, esc } from "@/server/email-templates";
+import { SITE_URL } from "@/lib/site-url";
 
 // Email through Brevo's transactional API (https://developers.brevo.com).
 // Needs: BREVO_API_KEY, EMAIL_FROM (an address on a domain verified in Brevo), optional EMAIL_FROM_NAME.
@@ -43,12 +46,27 @@ export async function marketingAllowanceToday(): Promise<number> {
   return Math.max(0, DAILY_LIMIT - TRANSACTIONAL_RESERVE - (await sentToday()));
 }
 
+/** Puts the owner's uploaded logo (Admin -> Settings -> Logo) at the top of the email, if there is one. */
+export async function withBrandLogo(html: string): Promise<string> {
+  if (!html.includes(BRAND_LOGO_SLOT)) return html;
+  const logo = await getBrandLogo();
+  if (!logo) return html;
+  const ratio = logo.width / logo.height;
+  let h = 48, w = Math.round(ratio * h);
+  if (w > 240) { w = 240; h = Math.max(1, Math.round(w / ratio)); }
+  const img = `<img src="${esc(SITE_URL + brandLogoPath(logo))}" width="${w}" height="${h}" alt="Sambal &amp; Sakura" style="display:inline-block;vertical-align:middle;width:${w}px;height:${h}px;border:0;margin-right:12px">`;
+  const out = html.replace(BRAND_LOGO_SLOT, img);
+  if (logo.showName) return out;
+  const a = out.indexOf(BRAND_NAME_OPEN), b = out.indexOf(BRAND_NAME_CLOSE);
+  return a >= 0 && b > a ? out.slice(0, a) + out.slice(b + BRAND_NAME_CLOSE.length) : out;
+}
+
 async function brevoSend(m: EmailMessage): Promise<void> {
   const body: Record<string, unknown> = {
     sender: { email: process.env.EMAIL_FROM, name: process.env.EMAIL_FROM_NAME || "Sambal & Sakura" },
     to: [{ email: m.to.email, ...(m.to.name ? { name: m.to.name.slice(0, 70) } : {}) }],
     subject: m.subject.slice(0, 200),
-    htmlContent: m.html,
+    htmlContent: await withBrandLogo(m.html),
     textContent: m.text,
   };
   if (m.replyTo) body.replyTo = { email: m.replyTo.email, ...(m.replyTo.name ? { name: m.replyTo.name.slice(0, 70) } : {}) };

@@ -186,10 +186,15 @@ model Booking {
   requiresCall Boolean @default(false) // large party: staff phone to confirm and take the deposit
   reminderSentAt DateTime? // day-before reminder email
   locale    String   @default("en") // email language
+  // Printed tickets: the new-booking ticket, and a "booking cancelled" slip when the customer cancels online.
+  printedAt           DateTime?
+  customerCancelledAt DateTime? // the customer cancelled it themselves (staff cancellations need no slip)
+  cancelPrintedAt     DateTime?
   createdAt DateTime @default(now())
 
   @@index([userId])
   @@index([date])
+  @@index([printedAt, createdAt])
   @@index([phone, date])
   @@index([email])
 }

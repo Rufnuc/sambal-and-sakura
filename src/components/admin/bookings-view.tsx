@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Check, X, UserCheck, Clock, Pencil, Search } from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Check, X, UserCheck, Clock, Pencil, Search, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,7 @@ import { fetchBookings, patchBookingStatus, patchBooking, fetchFloorTables } fro
 import type { Table as FloorTable } from "@/lib/data/tables";
 import { suggestTable, type Booking, type BookingStatus } from "@/lib/booking";
 import { cn } from "@/lib/utils";
+import { usePrintStation } from "@/components/admin/print-station";
 
 const STATUSES: BookingStatus[] = ["upcoming", "seated", "completed", "cancelled", "no-show", "delayed", "waitlist"];
 
@@ -23,6 +24,17 @@ const FILTERS = [
   { id: "past", label: "Past" },
   { id: "all", label: "All" },
 ] as const;
+
+/** "Today · Wed 26 Nov", "Tomorrow · Thu 27 Nov", "Sat 29 Nov 2026" for a YYYY-MM-DD date. */
+function dayHeading(key: string, today: string): string {
+  const d = new Date(`${key}T12:00:00Z`);
+  const t = new Date(`${today}T12:00:00Z`);
+  const diff = Math.round((d.getTime() - t.getTime()) / 86400000);
+  const sameYear = key.slice(0, 4) === today.slice(0, 4);
+  const label = d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", ...(sameYear ? {} : { year: "numeric" }), timeZone: "UTC" });
+  return diff === 0 ? `Today · ${label}` : diff === 1 ? `Tomorrow · ${label}` : diff === -1 ? `Yesterday · ${label}` : label;
+}
+const bookedAt = (ms: number) => new Date(ms).toLocaleString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 function todayStr() {
   // The restaurant's date (UK), whatever timezone this device is set to.
@@ -36,6 +48,7 @@ export function BookingsView() {
   const [editing, setEditing] = useState<Booking | null>(null);
   const [search, setSearch] = useState("");
   const [tables, setTables] = useState<FloorTable[] | undefined>(undefined); // live floor plan, for "Seat"
+  const station = usePrintStation(); // this device's printer, if it has one (for "Print")
   useEffect(() => { fetchFloorTables().then((r) => { if (r) setTables(r.tables); }); }, []);
   const [query, setQuery] = useState(""); // debounced; searches every booking on any date
   useEffect(() => { const t = setTimeout(() => setQuery(search.trim()), 350); return () => clearTimeout(t); }, [search]);
@@ -57,10 +70,20 @@ export function BookingsView() {
       case "today": return sorted.filter((b) => b.date === today);
       case "upcoming": return sorted.filter((b) => b.date >= today && (b.status === "upcoming" || b.status === "seated" || b.status === "delayed"));
       case "waitlist": return sorted.filter((b) => b.status === "waitlist");
-      case "past": return sorted.filter((b) => b.date < today);
+      case "past": return sorted.filter((b) => b.date < today).reverse(); // most recent day first
       default: return sorted;
     }
   }, [bookings, filter, today, query]);
+
+  async function print(b: Booking) {
+    const kind = b.status === "cancelled" ? "cancel" : "new";
+    if (station && station.printer.state === "connected") {
+      try { await station.printTicket({ bookingId: b.id, kind }); toast.success(`Sent ${b.id} to the printer`); }
+      catch (e) { toast.error((e as Error).message); }
+    } else {
+      window.open(`/print/booking/${encodeURIComponent(b.id)}?copy=${kind}`, "_blank", "noopener"); // no printer on this device: print it from the browser
+    }
+  }
 
   async function set(b: Booking, patch: Partial<Booking>, msg: string) {
     const ok = await patchBookingStatus(b.id, patch.status as BookingStatus, patch.tableId);
@@ -128,29 +151,42 @@ export function BookingsView() {
                 <TableHead>Time</TableHead>
                 <TableHead>Guest</TableHead>
                 <TableHead>Party</TableHead>
-                <TableHead className="hidden sm:table-cell">Date</TableHead>
                 <TableHead className="hidden md:table-cell">Notes</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((b) => (
-                <TableRow key={b.id}>
-                  <TableCell className="font-medium">{b.time}{b.tableId && <span className="block text-xs text-muted-foreground">{b.tableId}</span>}</TableCell>
+              {rows.map((b, i) => (
+                <Fragment key={b.id}>
+                  {/* One heading per day, so the list reads like a diary. */}
+                  {(i === 0 || rows[i - 1].date !== b.date) && (
+                    <TableRow className="bg-muted/60 hover:bg-muted/60">
+                      <TableCell colSpan={6} className="py-2 font-display text-base font-bold">
+                        {dayHeading(b.date, today)}
+                        <span className="ml-2 font-sans text-xs font-normal text-muted-foreground">
+                          {(() => { const day = rows.filter((x) => x.date === b.date && x.status !== "cancelled"); return `${day.length} booking${day.length === 1 ? "" : "s"} · ${day.reduce((n, x) => n + x.party, 0)} guests`; })()}
+                        </span>
+                      </TableCell>
+                    </TableRow>
+                  )}
+                <TableRow>
+                  <TableCell className="font-display text-lg font-bold tabular-nums">{b.time}{b.tableId && <span className="block font-sans text-xs font-normal text-muted-foreground">{b.tableId}</span>}</TableCell>
                   <TableCell>
                     {b.name}<span className="block text-xs text-muted-foreground">{b.id} · <a className="underline" href={`tel:${b.phone}`}>{b.phone}</a></span>
+                    <span className="block text-[11px] text-muted-foreground">Booked {bookedAt(b.createdAt)}</span>
                     {b.requiresCall && <span className="block text-[11px] font-semibold text-sambal">Large party - call to confirm &amp; take deposit</span>}
                   </TableCell>
                   <TableCell>{b.party}</TableCell>
-                  <TableCell className="hidden sm:table-cell">{new Date(b.date).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}</TableCell>
                   <TableCell className="hidden max-w-40 truncate md:table-cell text-muted-foreground">{b.occasion ?? ""}{b.dietary ? ` · ${b.dietary}` : ""}</TableCell>
                   <TableCell><BookingStatusPill status={b.status} /></TableCell>
                   <TableCell className="text-right"><div className="flex items-center justify-end gap-1.5">
+                    <Button size="icon-sm" variant="ghost" aria-label={`Print ${b.name}'s booking`} title="Print this booking" onClick={() => void print(b)}><Printer className="size-4" /></Button>
                     <Button size="icon-sm" variant="ghost" aria-label={`Edit ${b.name}`} onClick={() => setEditing(b)}><Pencil className="size-4" /></Button>
                     {actionsFor(b)}
                   </div></TableCell>
                 </TableRow>
+                </Fragment>
               ))}
             </TableBody>
           </Table>

@@ -15,7 +15,7 @@ export interface AdminCustomer {
 }
 
 interface RawLine { id: string; itemId: string; name: string; unitPrice: number; qty: number; modifiers: string }
-interface RawOrder {
+export interface RawOrder {
   id: string; createdAt: string; fulfilment: string; status: string;
   subtotal: number; deliveryFee: number; discount: number; total: number;
   customerName: string; customerPhone: string; customerEmail: string | null; userId: string | null;
@@ -34,7 +34,7 @@ interface RawBooking {
   requiresCall?: boolean;
 }
 
-function normOrder(o: RawOrder): PlacedOrder {
+export function normOrder(o: RawOrder): PlacedOrder {
   return {
     id: o.id,
     createdAt: Date.parse(o.createdAt),
@@ -79,6 +79,19 @@ export async function fetchOrdersFeed(opts: { days?: number; q?: string } = {}):
   const data = await res.json();
   return { orders: (data.orders as RawOrder[]).map(normOrder), paused: !!data.paused };
 }
+/** Order history: any date range (UK YYYY-MM-DD, blank = no limit), status and search, 100 at a time. */
+export interface OrderHistoryQuery { from?: string; to?: string; status?: string; q?: string }
+export interface OrderHistoryPage { orders: PlacedOrder[]; next: string | null; summary: { orders: number; sales: number; cancelled: number } | null }
+const historyQs = (o: OrderHistoryQuery) => new URLSearchParams(Object.entries(o).filter(([, v]) => v) as [string, string][]);
+export async function fetchOrderHistory(o: OrderHistoryQuery, before?: string | null): Promise<OrderHistoryPage | null> {
+  const qs = historyQs(o);
+  if (before) qs.set("before", before);
+  const res = await fetch(`/api/admin/orders/history?${qs}`, { cache: "no-store" });
+  if (!res.ok) return null;
+  const data = await res.json();
+  return { orders: (data.orders as RawOrder[]).map(normOrder), next: data.next, summary: data.summary };
+}
+export const orderHistoryCsvUrl = (o: OrderHistoryQuery) => `/api/admin/orders/history?${historyQs({ ...o })}&format=csv`;
 export async function fetchOrders(): Promise<PlacedOrder[]> {
   return (await fetchOrdersFeed())?.orders ?? [];
 }
@@ -427,18 +440,22 @@ export async function unblockEmail(email: string) {
 /* ---- Cancellations ---- */
 export interface CancelPolicy { customerCancelMinutes: number; scheduledCutoffMinutes: number; windowDays: number; flagAt: number; restrictAt: number; restrictAction: "block-cash-delivery" | "flag-only" }
 /* ---- Tablet (USB) printer queue ---- */
-export interface TabletJob { orderId: string; kind: "order" | "cancel"; bytes: string }
-export async function claimPrintJobs(receipt = true): Promise<TabletJob[]> {
-  const res = await fetch("/api/admin/print-queue", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ receipt }) }).catch(() => null);
+/** orderId holds the booking reference for "booking" / "booking-cancel". */
+export type TabletJobKind = "order" | "cancel" | "booking" | "booking-cancel";
+export interface TabletJob { orderId: string; kind: TabletJobKind; bytes: string }
+export async function claimPrintJobs(receipt = true, bookings = true): Promise<TabletJob[]> {
+  const res = await fetch("/api/admin/print-queue", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ receipt, bookings }) }).catch(() => null);
   if (!res?.ok) return [];
   return (await res.json()).jobs ?? [];
 }
-export async function reportPrintFailure(orderId: string, kind: "order" | "cancel", error: string) {
+export async function reportPrintFailure(orderId: string, kind: TabletJobKind, error: string) {
   await fetch("/api/admin/print-queue/failed", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ orderId, kind, error: error.slice(0, 200) }) }).catch(() => {});
 }
 /** ESC/POS bytes (base64) for a test ticket, or for reprinting an order / its STOP ticket on the tablet. */
-export async function fetchTicketBytes(q: { test: true; receipt?: boolean } | { orderId: string; kind: "order" | "cancel" | "receipt" }): Promise<string | null> {
-  const qs = "test" in q ? `test=1${q.receipt === false ? "&receipt=0" : ""}` : `orderId=${encodeURIComponent(q.orderId)}&kind=${q.kind}`;
+export async function fetchTicketBytes(q: { test: true; receipt?: boolean } | { orderId: string; kind: "order" | "cancel" | "receipt" } | { bookingId: string; kind: "new" | "cancel" }): Promise<string | null> {
+  const qs = "test" in q ? `test=1${q.receipt === false ? "&receipt=0" : ""}`
+    : "bookingId" in q ? `bookingId=${encodeURIComponent(q.bookingId)}&kind=${q.kind}`
+    : `orderId=${encodeURIComponent(q.orderId)}&kind=${q.kind}`;
   const res = await fetch(`/api/admin/print-queue/ticket?${qs}`, { cache: "no-store" }).catch(() => null);
   return res?.ok ? (await res.json()).bytes ?? null : null;
 }

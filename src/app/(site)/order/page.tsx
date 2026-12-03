@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { TravelEstimate } from "@/components/order/travel-estimate";
 import { WeChatPay } from "@/components/order/wechat-pay";
+import { OrderCancelled, type CancelledInfo } from "@/components/order/order-cancelled";
 import { Turnstile } from "@/components/turnstile";
 import { useLocale } from "@/lib/i18n/context";
 import { toast } from "sonner";
@@ -565,6 +566,30 @@ function Confirmation({ order, method, payToken, trackPath }: { order: ApiOrder;
   const flow = ORDER_STATUS_FLOW.filter((s) =>
     order.fulfilment === "delivery" ? s.id !== "ready-for-collection" : s.id !== "out-for-delivery",
   );
+  // Keep checking while this page is open: if the order is cancelled (by the restaurant, or by the
+  // customer from the tracking page), this screen turns into "Order cancelled" with the reason.
+  const [cancelled, setCancelled] = useState<CancelledInfo | null>(null);
+  useEffect(() => {
+    if (!trackPath || cancelled) return;
+    let stop = false;
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const r = await fetch(`/api${trackPath}`, { cache: "no-store" });
+        if (!r.ok) return;
+        const d = await r.json();
+        if (stop) return;
+        if (d.order?.status === "cancelled") setCancelled(d.order);
+        else if (d.order?.status === "completed") stop = true;
+      } catch { /* try again next time */ }
+    };
+    const t = setInterval(() => { if (!stop) void check(); }, 20_000);
+    return () => { stop = true; clearInterval(t); };
+  }, [trackPath, cancelled]);
+
+  if (cancelled) {
+    return <div className="mx-auto max-w-2xl px-4 py-16 sm:px-6"><OrderCancelled o={cancelled} phone={b.phone} /></div>;
+  }
   return (
     <div className="mx-auto max-w-2xl px-4 py-16 text-center sm:px-6">
       <div className="mx-auto flex size-16 items-center justify-center rounded-full bg-jade/15 text-jade">

@@ -13,7 +13,7 @@ export default async function TestTicketPage({ searchParams }: { searchParams: P
   if (!(await staffFor("orders"))) redirect("/admin");
   const { embed } = await searchParams;
   return (
-    <div className="mx-auto max-w-[80mm] bg-white p-4 text-center font-mono text-[13px] leading-snug text-black print:max-w-none print:p-0">
+    <div className="mx-auto max-w-[72mm] bg-white p-4 text-center font-mono text-[13px] leading-snug text-black print:mx-0 print:w-[72mm] print:max-w-[72mm] print:p-0">
       <style>{"@page { margin: 0; }"}</style>
       {embed !== "1" && <AutoPrint />}
       <p className="text-lg font-bold">{RESTAURANT.name}</p>

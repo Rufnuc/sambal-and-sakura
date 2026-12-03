@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, Check, X, Clock, Printer, Volume2, VolumeX, PauseCircle, PlayCircle, AlertTriangle, Search, MonitorSmartphone, Trash2 } from "lucide-react";
+import { ChevronRight, Check, X, Clock, Printer, Volume2, VolumeX, PauseCircle, PlayCircle, AlertTriangle, Search, MonitorSmartphone, Trash2, History } from "lucide-react";
 import { useWakeLock } from "@/lib/use-wake-lock";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -298,6 +299,7 @@ export function OrdersView({ isOwner = false }: { isOwner?: boolean }) {
               <MonitorSmartphone className="size-4" /> {awake ? (wake === "on" ? "Screen stays on" : "Screen on: tap the page") : "Keep screen on"}
             </Button>
           )}
+          <Button asChild variant="outline" className="h-9 gap-1.5"><Link href="/admin/orders/history"><History className="size-4" /> Order history</Link></Button>
           {isOwner && (
             <Button variant="outline" className="h-9 gap-1.5" onClick={() => { setSelecting((v) => !v); setPicked(new Set()); }}>
               <Trash2 className="size-4" /> {selecting ? "Stop deleting" : "Delete test orders"}
@@ -335,6 +337,7 @@ export function OrdersView({ isOwner = false }: { isOwner?: boolean }) {
         <select aria-label="How far back" value={days} onChange={(e) => setDays(Number(e.target.value))} className="h-9 rounded-full border border-border bg-background px-3 text-sm">
           <option value={2}>Last 2 days</option><option value={7}>Last 7 days</option><option value={31}>Last 31 days</option>
         </select>
+        <Link href="/admin/orders/history" className="text-sm underline">Older orders, any dates…</Link>
         <div className="relative">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Order no., name, phone, email or postcode" aria-label="Search orders" className="h-9 w-64 pl-8" />
@@ -569,11 +572,15 @@ function Banner({ tone, children }: { tone: "sambal" | "gold"; children: React.R
   );
 }
 
+// Opens the orders page in its own Edge window that prints straight to the default printer with no print
+// window. Its own profile folder means the setting works even when another Edge window is already open.
+const KIOSK_SHORTCUT = `"C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" --kiosk-printing --user-data-dir="C:\\KitchenOrders" https://www.sambalandsakura.co.uk/admin/orders`;
+
 const CHOICE_LABEL: Record<PrintChoice, string> = { auto: "Automatic (recommended)", usb: "USB cable", serial: "Bluetooth", system: "Computer's printer" };
 
 /** The kitchen printer for this device: found automatically, with plain-English help if it isn't printing. */
 function TabletPrinterBar({ station }: { station: NonNullable<ReturnType<typeof usePrintStation>> }) {
-  const { printer, platform, modes, choice, setChoice, connectDirect, autoPrint, toggleAutoPrint, receipt, toggleReceipt, testPrint } = station;
+  const { printer, platform, modes, choice, setChoice, connectDirect, autoPrint, toggleAutoPrint, receipt, toggleReceipt, bookings, toggleBookings, testPrint } = station;
   const [help, setHelp] = useState(false);
   const connected = printer.state === "connected";
   const system = printer.mode === "system";
@@ -587,7 +594,7 @@ function TabletPrinterBar({ station }: { station: NonNullable<ReturnType<typeof 
         <Printer className={cn("size-4 shrink-0", connected ? "text-jade" : "text-gold-ink")} />
         <span className="mr-auto min-w-0">
           {connected
-            ? <><span className="font-medium">Kitchen printer: {printer.name}</span>{printer.auto ? " (found automatically)" : ""}{autoPrint ? ". New orders print by themselves." : ". Automatic printing is off."}</>
+            ? <><span className="font-medium">Kitchen printer: {printer.name}</span>{printer.auto ? " (found automatically)" : ""}{autoPrint ? `. New orders${bookings ? " and bookings" : ""} print by themselves.` : ". Automatic printing is off."}</>
             : printer.error ? <><span className="font-medium">The printer isn&apos;t connected</span> ({printer.error}). {todo}</>
             : <><span className="font-medium">Kitchen printer not connected yet.</span> {todo}</>}
         </span>
@@ -598,6 +605,9 @@ function TabletPrinterBar({ station }: { station: NonNullable<ReturnType<typeof 
             </button>
             <label className="flex items-center gap-1.5 text-xs" title="Print the customer's copy after each kitchen ticket">
               <input type="checkbox" className="size-4" checked={receipt} onChange={toggleReceipt} /> Customer receipt
+            </label>
+            <label className="flex items-center gap-1.5 text-xs" title="Print each new table booking (and a slip when a customer cancels one)">
+              <input type="checkbox" className="size-4" checked={bookings} onChange={toggleBookings} /> Bookings
             </label>
             <Button size="sm" variant="outline" className="h-8" onClick={() => void testPrint()}>Test print</Button>
           </>
@@ -614,7 +624,24 @@ function TabletPrinterBar({ station }: { station: NonNullable<ReturnType<typeof 
               <li>Check the printer is switched on, has paper and the lid is closed.</li>
               {platform === "windows" && <li>In Windows: <b>Settings → Bluetooth &amp; devices → Printers &amp; scanners</b>. The receipt printer must be listed there. Click it → <b>Set as default</b>, then <b>Print test page</b>. If that page doesn&apos;t print, Windows can&apos;t reach the printer yet: install the printer&apos;s driver from the maker&apos;s website first.</li>}
               {platform === "mac" && <li>On the Mac: <b>System Settings → Printers &amp; Scanners</b>. The receipt printer must be listed and set as the default.</li>}
-              <li>Each ticket opens a print window: press <b>Print</b>. (To print with no window at all, ask whoever set up this computer to add <code className="rounded bg-muted px-1">--kiosk-printing</code> to the Chrome shortcut: a one-time step.)</li>
+              {platform === "windows" ? (
+                <li>
+                  <b>A print window pops up every time?</b> Windows only prints with no window when this page is opened from a special shortcut (a one-time step):
+                  <ol className="mt-1 list-[lower-alpha] space-y-1 pl-4">
+                    <li>In Edge, open <code className="rounded bg-muted px-1">edge://version</code> and copy the <b>Executable path</b>.</li>
+                    <li>Right-click the desktop → <b>New → Shortcut</b>. Paste the path in quotes, then a space and the rest of this line (<b>Copy</b> puts it all together; check the path matches):
+                      <span className="mt-1 flex flex-wrap items-center gap-2">
+                        <code className="break-all rounded bg-muted px-1">{KIOSK_SHORTCUT}</code>
+                        <Button size="sm" variant="outline" className="h-7" onClick={() => { void navigator.clipboard?.writeText(KIOSK_SHORTCUT).then(() => toast.success("Copied")); }}>Copy</Button>
+                      </span>
+                    </li>
+                    <li>Name it <b>Kitchen Orders</b>, open it, sign in once, then press <b>Test print</b>. It prints to the Windows <b>default</b> printer, so make the receipt printer the default (step 2).</li>
+                    <li>Always open the orders page from this icon. To start it with the computer: press <b>Windows key + R</b>, type <code className="rounded bg-muted px-1">shell:startup</code>, and put a copy of the icon in that folder.</li>
+                  </ol>
+                </li>
+              ) : (
+                <li>Each ticket opens a print window: press <b>Print</b>. (To print with no window at all, ask whoever set up this computer to add <code className="rounded bg-muted px-1">--kiosk-printing</code> to the Chrome shortcut: a one-time step.)</li>
+              )}
               <li>Press <b>Test print</b> above to check.</li>
             </ol>
           ) : (

@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { SectionCard } from "@/components/admin/ui";
 import { OwnerTools } from "@/components/admin/owner-tools";
+import { LogoCard } from "@/components/admin/logo-card";
 import { CancelPolicyCard } from "@/components/admin/cancel-policy-card";
 import { ORDERING } from "@/lib/data/site";
 import { BOOKING_POLICY, MAX_ONLINE_PARTY } from "@/lib/data/tables";
@@ -111,6 +112,9 @@ export function SettingsView() {
           <Button type="submit" className="h-11 w-fit gap-1.5 sm:col-span-3">Update password</Button>
         </form>
       </SectionCard>
+
+      {/* Logo (owner only) */}
+      <LogoCard />
 
       {/* Blackout dates */}
       <SectionCard title="Blackout dates" action={<CalendarX className="size-5 text-sambal" />}>

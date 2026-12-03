@@ -11,6 +11,7 @@ import { SectionCard, StatCard } from "@/components/admin/ui";
 import { fetchCustomers, unblockEmail, type AdminCustomer } from "@/lib/admin/api";
 import { toast } from "sonner";
 import { tierFor } from "@/lib/store/auth";
+import { CustomerRecord } from "@/components/admin/customer-record";
 import { gbp } from "@/lib/format";
 
 // Searched and paginated on the server (50 per page), so it stays fast with thousands of members.
@@ -25,6 +26,12 @@ export function CustomersView() {
   const [ready, setReady] = useState(false);
   const [balanceFor, setBalanceFor] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
+  const [recordFor, setRecordFor] = useState<string | null>(null);
+  // Opened from elsewhere (e.g. Order history -> "See this customer's full record"): /admin/customers?open=<id>
+  useEffect(() => {
+    const open = new URLSearchParams(window.location.search).get("open");
+    if (open) setRecordFor(open); // eslint-disable-line react-hooks/set-state-in-effect
+  }, []);
 
   useEffect(() => { const t = setTimeout(() => { setDebounced(query.trim()); setPage(0); }, 350); return () => clearTimeout(t); }, [query]);
   useEffect(() => {
@@ -96,7 +103,8 @@ export function CustomersView() {
               {rows.map((c) => (
                 <TableRow key={c.id}>
                   <TableCell className="font-medium">
-                    {c.name}<span className="block text-xs text-muted-foreground">{c.email}</span>
+                    <button onClick={() => setRecordFor(c.id)} className="text-left font-medium underline-offset-2 hover:underline" title="See everything for this customer">{c.name}</button>
+                    <span className="block text-xs text-muted-foreground">{c.email}</span>
                     {c.status === "deactivated" && <span className="block text-[11px] font-semibold text-sambal">Deactivated (can reactivate for 14 days)</span>}
                     {c.marketingOptIn && <span className="block text-[11px] font-semibold text-jade">Gets offers by email</span>}
                   </TableCell>
@@ -126,6 +134,7 @@ export function CustomersView() {
       </SectionCard>
 
       <UnblockEmail />
+      <CustomerRecord id={recordFor} onClose={() => { setRecordFor(null); if (window.location.search) window.history.replaceState(null, "", window.location.pathname); }} />
       <CustomerBalance customerId={balanceFor} open={!!balanceFor} onOpenChange={(o) => { if (!o) setBalanceFor(null); }} onChanged={() => setReload((n) => n + 1)} />
     </div>
   );

@@ -1,6 +1,25 @@
+"use client";
+
+import { createContext, useContext } from "react";
 import { cn } from "@/lib/utils";
 
+/** The owner's uploaded logo (Admin -> Settings -> Logo): its address and whether the name shows beside it. */
+export interface BrandInfo { src: string; showName: boolean }
+const BrandContext = createContext<BrandInfo | null>(null);
+export const BrandProvider = BrandContext.Provider;
+export const useBrand = () => useContext(BrandContext);
+
+/** The logo on its own: the owner's upload if there is one, otherwise the built-in drawing. */
 export function LogoMark({ className }: { className?: string }) {
+  const brand = useBrand();
+  if (brand) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={brand.src} alt="Sambal and Sakura" className={cn("size-9 object-contain", className)} />;
+  }
+  return <BuiltInLogo className={className} />;
+}
+
+function BuiltInLogo({ className }: { className?: string }) {
   return (
     <svg
       viewBox="0 0 128 128"
@@ -37,10 +56,14 @@ export function LogoMark({ className }: { className?: string }) {
 }
 
 export function Wordmark({ className, compact = false }: { className?: string; compact?: boolean }) {
+  const brand = useBrand();
   return (
     <span className={cn("inline-flex items-center gap-2.5", className)}>
-      <LogoMark className="size-10" />
-      {!compact && (
+      {brand
+        // eslint-disable-next-line @next/next/no-img-element
+        ? <img src={brand.src} alt="Sambal and Sakura" className={cn("h-10 w-auto object-contain", brand.showName ? "max-w-24" : "max-w-56")} />
+        : <BuiltInLogo className="size-10" />}
+      {!compact && (!brand || brand.showName) && (
         <span translate="no" className="notranslate font-display text-2xl font-extrabold leading-none tracking-tight sm:text-[1.65rem]">
           Sambal <span className="text-gold">&amp;</span> Sakura
         </span>

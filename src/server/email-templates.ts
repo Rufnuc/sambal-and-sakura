@@ -31,12 +31,17 @@ function t(l: EmailLocale, key: Key, vars: Record<string, string | number> = {})
 
 interface Built { subject: string; html: string; text: string }
 
+// Filled in when the email is sent (server/email.ts): the owner's uploaded logo, and the name beside it
+// unless they chose to hide it. Without an uploaded logo the header is just the name, as before.
+export const BRAND_LOGO_SLOT = "<!--brand-logo-->";
+export const BRAND_NAME_OPEN = "<!--brand-name-->", BRAND_NAME_CLOSE = "<!--/brand-name-->";
+
 /** Branded wrapper. `paras` are already-escaped HTML fragments. */
 function layout(l: EmailLocale, biz: Business, heading: string, paras: string[], footer?: string): string {
   return `<!doctype html><html lang="${HTML_LANG[l]}"><head><meta charset="utf-8"></head><body style="margin:0;background:#f6f1e7;font-family:Arial,Helvetica,'PingFang SC','Microsoft YaHei','Hiragino Sans',sans-serif;color:#1f1b16">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:24px 12px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:12px;overflow:hidden">
-<tr><td style="background:#1f1b16;color:#ecbb4e;padding:18px 24px;font-size:20px;font-weight:bold">${esc(RESTAURANT.name)}</td></tr>
+<tr><td style="background:#1f1b16;color:#ecbb4e;padding:18px 24px;font-size:20px;font-weight:bold">${BRAND_LOGO_SLOT}${BRAND_NAME_OPEN}${esc(RESTAURANT.name)}${BRAND_NAME_CLOSE}</td></tr>
 <tr><td style="padding:24px">
 <h1 style="margin:0 0 16px;font-size:22px">${heading}</h1>
 ${paras.map((p) => (p.startsWith("<table") ? `<div style="margin:0 0 14px">${p}</div>` : `<p style="margin:0 0 14px;font-size:15px;line-height:1.6">${p}</p>`)).join("\n")}

@@ -21,6 +21,7 @@ export interface TicketContext {
   // for the customer receipt
   tagline?: string; address?: string; website?: string; qrUrl?: string; qrLabel?: string; company?: string;
   onlinePromo?: string; // the owner's "Order direct on our website and save 10%." while the online discount runs
+  logo?: { width: number; height: number; bits: string } | null; // the owner's uploaded logo, black and white (else the built-in one)
 }
 
 const money = (n: number) => `£${n.toFixed(2)}`;
@@ -165,7 +166,8 @@ export function renderCustomerReceipt(o: TicketOrder, ctx: TicketContext): Esc {
   const delivery = o.fulfilment === "delivery";
 
   // --- brand header
-  e.align("center").image(Buffer.from(RECEIPT_LOGO.bits, "base64"), RECEIPT_LOGO.width, RECEIPT_LOGO.height);
+  const logo = ctx.logo ?? RECEIPT_LOGO;
+  e.align("center").image(Buffer.from(logo.bits, "base64"), logo.width, logo.height);
   e.band(ctx.businessName.toUpperCase(), 2, 2);
   e.feedDots(6).align("center");
   if (ctx.tagline) e.line(ctx.tagline);
@@ -254,4 +256,49 @@ export function sampleTicketOrder(): TicketOrder {
       { name: "Salt & Pepper Chips", unitPrice: 3.5, qty: 2, modifiers: "[]" },
     ],
   };
+}
+
+/* ---- Table bookings ---- */
+
+export interface TicketBooking {
+  id: string; name: string; phone: string; date: string; time: string; party: number; status: string;
+  tableId: string | null; occasion: string | null; dietary: string | null; notes: string | null; requiresCall: boolean;
+  createdAt: Date; customerCancelledAt?: Date | null;
+}
+
+/** "SAT 29 NOV 2026" for a YYYY-MM-DD booking date. */
+function bookingDay(key: string): string {
+  return new Date(`${key}T12:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).replace(/,/g, "").toUpperCase();
+}
+
+/**
+ * A table booking on the kitchen / front-of-house printer: printed when it's made online (kind "new"),
+ * and again as a "BOOKING CANCELLED" slip if the customer cancels it themselves (kind "cancel").
+ * The date and time are printed big, so the slips can be filed by day.
+ */
+export function renderBookingTicket(b: TicketBooking, ctx: TicketContext, kind: "new" | "cancel"): Esc {
+  const e = new Esc().init();
+  if (kind === "cancel") e.band("BOOKING CANCELLED", 1, 2).band("FREE THE TABLE", 1, 1);
+  else e.band(b.status === "waitlist" ? "WAITLIST REQUEST" : "NEW BOOKING", 2, 2);
+  e.feedDots(6).align("center").bold(true).size(2, 2).line(bookingDay(b.date).replace(/ \d{4}$/, "")).size(3, 3).line(b.time).size(1, 1).bold(false);
+  e.line(bookingDay(b.date));
+  e.hr("thick");
+  e.align("left").bold(true).size(2, 2).line(`Table for ${b.party}`).size(1, 1).bold(false);
+  if (b.tableId) e.line(`Table: ${b.tableId}`);
+  for (const l of wrap(b.name, COLS)) e.bold(true).line(l).bold(false);
+  e.line(`Tel ${b.phone}`);
+  if (b.requiresCall && kind === "new") { e.hr("dashed"); e.bold(true).line("LARGE PARTY: CALL TO CONFIRM").line("AND TAKE THE DEPOSIT").bold(false); }
+  if (b.status === "waitlist" && kind === "new") { e.hr("dashed"); e.bold(true).line("WAITLIST: call to confirm if a").line("table becomes free.").bold(false); }
+  const extras: [string, string | null][] = [["Occasion", b.occasion], ["Dietary / allergies", b.dietary], ["Notes", b.notes]];
+  for (const [label, text] of extras) {
+    if (!text) continue;
+    e.hr("dashed").bold(true).line(`${label}:`).bold(false);
+    for (const l of wrap(text, COLS)) e.line(l);
+  }
+  e.hr("thick");
+  e.align("center").line(`Ref ${b.id}`).line(`Booked ${ukDateTime(b.createdAt)}`);
+  if (kind === "cancel" && b.customerCancelledAt) e.line(`Cancelled by the customer ${ukDateTime(b.customerCancelledAt)}`);
+  e.bold(true).line(ctx.businessName).bold(false);
+  e.feed(4).cut();
+  return e;
 }

@@ -6,6 +6,7 @@ import { RESTAURANT } from "@/lib/data/site";
 import { getSiteContent } from "@/server/site-content";
 import { gbp } from "@/lib/format";
 import { AutoPrint } from "@/components/print/auto-print";
+import { getBrandLogo, brandLogoPath } from "@/server/brand";
 
 // Rendered on every request (live, admin-editable or per-visitor content).
 export const dynamic = "force-dynamic";
@@ -26,7 +27,7 @@ export default async function OrderTicketPage({ params, searchParams }: { params
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const copy: Copy = sp.copy === "receipt" || sp.copy === "cancel" ? sp.copy : "kitchen";
   const staffCopy = copy !== "receipt";
-  const { business: b } = await getSiteContent();
+  const [{ business: b }, logo] = await Promise.all([getSiteContent(), getBrandLogo()]);
   const order = await prisma.order.findUnique({ where: { id }, include: { lines: true } });
   if (!order) notFound();
 
@@ -35,8 +36,8 @@ export default async function OrderTicketPage({ params, searchParams }: { params
   const isDelivery = order.fulfilment === "delivery";
 
   return (
-    <div className="mx-auto max-w-[80mm] bg-white p-4 font-mono text-[13px] leading-snug text-black print:max-w-none print:p-0">
-      {/* The receipt printer's own paper size; no browser margins, headers or footers. */}
+    <div className="mx-auto max-w-[72mm] bg-white p-4 font-mono text-[13px] leading-snug text-black print:mx-0 print:w-[72mm] print:max-w-[72mm] print:p-0">
+      {/* 72 mm wide: the printable width of the Windows receipt printer. No browser margins, headers or footers. */}
       <style>{"@page { margin: 0; }"}</style>
       {sp.embed !== "1" && <AutoPrint />}
 
@@ -50,6 +51,9 @@ export default async function OrderTicketPage({ params, searchParams }: { params
 
       {/* Header */}
       <div className="text-center">
+        {/* The customer's copy carries the owner's uploaded logo (Admin -> Settings -> Logo), in black and white. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {copy === "receipt" && logo && <img src={brandLogoPath(logo)} alt="" className="mx-auto mb-1 max-h-24 max-w-[60mm] object-contain grayscale" />}
         <p className="text-lg font-bold tracking-tight">{RESTAURANT.name}</p>
         <p className="text-[11px]">{b.address.line1}, {b.address.city} {b.address.postcode}</p>
         <p className="text-[11px]">{b.phone}</p>

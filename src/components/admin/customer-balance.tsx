@@ -81,9 +81,9 @@ export function CustomerBalance({ customerId, open, onOpenChange, onChanged }: {
             {(v.status === "none" || (v.status === "declined" && v.balance === 0)) && (v.canManage ? (
               <div className="flex flex-col gap-2 rounded-xl border border-border p-3">
                 <p className="font-semibold">Offer a prepaid balance</p>
-                <p className="text-muted-foreground">The customer will see the prepaid-balance terms in their account and must accept them before the balance can be used. You can record money they hand over straight away; it stays locked until they accept, and is refunded if they decline.</p>
+                <p className="text-muted-foreground">The customer will see the prepaid-balance terms in their account and must accept them before the balance can be used. You can record money they hand over straight away; it stays locked until they accept, and is refunded if they decline. A discount isn&apos;t needed: leave it empty for none, and add one later if you want.</p>
                 <div className="flex flex-wrap items-end gap-2">
-                  <div><Label htmlFor="cb-pct" className="text-xs">Their % off (0 = none)</Label><Input id="cb-pct" type="number" min={0} max={50} step={0.5} value={pct} onChange={(e) => setPct(e.target.value)} className="mt-1 h-10 w-28" /></div>
+                  <div><Label htmlFor="cb-pct" className="text-xs">Discount % (optional)</Label><Input id="cb-pct" type="number" min={0} max={50} step={0.5} placeholder="None" value={pct === "0" ? "" : pct} onChange={(e) => setPct(e.target.value)} className="mt-1 h-10 w-28" /></div>
                   <Button className="h-10" disabled={busy} onClick={() => act({ action: "offer", pct: n(pct) || 0 }, "Offered - the customer will see the terms when they sign in")}>Offer prepaid balance</Button>
                 </div>
               </div>

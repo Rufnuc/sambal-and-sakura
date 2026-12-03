@@ -27,7 +27,8 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
       // Only while it's still needed: the customer gives it at the door / counter.
       handoverCode: ["completed", "cancelled"].includes(o.status) ? null : o.handoverCode,
       paymentMethod: o.paymentMethod, paymentStatus: o.paymentStatus,
-      cancelKind: o.cancelKind, cancelReason: o.cancelKind === "customer" ? o.cancelReason?.replace(/^Customer: /, "") : null,
+      // Staff type the reason knowing it's shown to the customer (Admin -> Orders -> Cancel: "shown to the customer").
+      cancelKind: o.cancelKind, cancelReason: o.cancelReason?.replace(/^Customer: /, "") || null, cancelledAt: o.cancelledAt,
     },
     cancel,
     restaurant: { phone: business.phone, address: `${business.address.line1}, ${business.address.city} ${business.address.postcode}` },

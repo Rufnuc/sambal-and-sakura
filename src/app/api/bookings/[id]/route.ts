@@ -13,7 +13,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
   if (["completed", "cancelled", "no-show"].includes(booking.status)) {
     return NextResponse.json({ error: "This booking can no longer be changed." }, { status: 400 });
   }
-  const updated = await prisma.booking.update({ where: { id }, data: { status: "cancelled" } });
+  const updated = await prisma.booking.update({ where: { id }, data: { status: "cancelled", customerCancelledAt: new Date() } }); // prints a "cancelled" slip
   notifyBooking(id, "cancelled");
   return NextResponse.json({ booking: updated });
 }

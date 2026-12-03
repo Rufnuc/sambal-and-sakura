@@ -8,6 +8,7 @@ import { RESTAURANT } from "@/lib/data/site";
 import { getSiteContent } from "@/server/site-content";
 import { SITE_URL } from "@/lib/site-url";
 import { fitDescription } from "@/lib/seo";
+import { getBrandLogo, brandLogoPath } from "@/server/brand";
 
 // Fonts are our own files (src/app/fonts.css + public/fonts): nothing is fetched from Google, ever.
 // The two used on every page start downloading straight away.
@@ -19,7 +20,7 @@ const PRELOAD_FONTS = ["/fonts/playfair-display-latin-v1.woff2", "/fonts/karla-l
 // (server/menu-pages.ts). Don't set dynamic here - it would apply to the menu pages too.
 
 export async function generateMetadata(): Promise<Metadata> {
-  const { business } = await getSiteContent();
+  const [{ business }, logo] = await Promise.all([getSiteContent(), getBrandLogo()]);
   // Brand name first, then what it is and where: this is what Google shows as the blue link text.
   const title = `${RESTAURANT.name} | Chinese, Japanese & Malaysian Restaurant in ${business.address.city}`;
   // Search engines show about 155 characters, so the meta description is written for that, not the
@@ -36,14 +37,16 @@ export async function generateMetadata(): Promise<Metadata> {
     description,
     applicationName: RESTAURANT.name,
     openGraph: { title, description, type: "website", locale: "en_GB", siteName: RESTAURANT.name },
-    icons: { icon: "/logo-mark.svg", apple: "/apple-icon" },
+    // The owner's uploaded logo (Admin -> Settings -> Logo) once there is one, else the built-in logo.
+    icons: logo ? { icon: `/app-icon/192?v=${logo.v}`, apple: `/app-icon/180?v=${logo.v}` } : { icon: [{ url: "/favicon.ico", sizes: "any" }, { url: "/logo-mark.svg", type: "image/svg+xml" }], apple: "/apple-icon" },
     ...(verification || bingVerification
       ? { verification: { ...(verification ? { google: verification } : {}), ...(bingVerification ? { other: { "msvalidate.01": bingVerification } } : {}) } }
       : {}),
   };
 }
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const logo = await getBrandLogo();
   // Menu photos come from Cloudinary: open the connection while the page loads, not at the first photo.
   if (process.env.CLOUDINARY_CLOUD_NAME) preconnect("https://res.cloudinary.com", { crossOrigin: "anonymous" });
   for (const href of PRELOAD_FONTS) preload(href, { as: "font", type: "font/woff2", crossOrigin: "anonymous" });
@@ -54,7 +57,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       className="h-full"
     >
       <body className="min-h-full flex flex-col">
-        <Providers>
+        <Providers brand={logo ? { src: brandLogoPath(logo), showName: logo.showName } : null}>
           {children}
           <Toaster richColors position="top-center" duration={2500} />
         </Providers>

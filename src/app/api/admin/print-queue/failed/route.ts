@@ -5,7 +5,7 @@ import { zText, zId } from "@/server/sanitize";
 import { releaseTabletJob } from "@/server/print";
 
 // The tablet couldn't print a ticket it took (printer unplugged, out of paper): give it back.
-const schema = z.object({ orderId: zId(40), kind: z.enum(["order", "cancel"]), error: zText(200).optional() });
+const schema = z.object({ orderId: zId(40), kind: z.enum(["order", "cancel", "booking", "booking-cancel"]), error: zText(200).optional() });
 
 export async function POST(req: Request) {
   if (!(await staffFor("orders"))) return NextResponse.json({ error: "forbidden" }, { status: 403 });

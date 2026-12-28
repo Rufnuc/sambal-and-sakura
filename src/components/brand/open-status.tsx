@@ -1,20 +1,21 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { getOpenState, type OpenState } from "@/lib/hours";
+import type { OpenState } from "@/lib/hours";
+import { openStateWithClosures } from "@/lib/closures";
 import { useSiteContent } from "@/components/site-content-provider";
 import { cn } from "@/lib/utils";
 
 export function OpenStatus({ className, compact = false }: { className?: string; compact?: boolean }) {
   const [state, setState] = useState<OpenState | null>(null);
-  const hours = useSiteContent().business.hours;
+  const { business: { hours }, closures } = useSiteContent();
 
   useEffect(() => {
-    const update = () => setState(getOpenState(hours));
+    const update = () => setState(openStateWithClosures(hours, closures)); // "Closed today" on holidays
     update();
     const id = setInterval(update, 60_000);
     return () => clearInterval(id);
-  }, [hours]);
+  }, [hours, closures]);
 
   if (!state) {
     return <span className={cn("inline-flex items-center gap-2 text-sm text-muted-foreground", className)} />;

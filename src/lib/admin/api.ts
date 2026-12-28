@@ -6,6 +6,7 @@ import type { Table } from "@/lib/data/tables";
 import type { OrderStatus } from "@/lib/data/site";
 import type { SiteContent } from "@/lib/site-content";
 import type { Allergen, DietTag, MenuItem, MenuCategoryCfg, ModifierGroup } from "@/lib/data/menu";
+import type { Closure } from "@/lib/closures";
 
 export interface AdminCustomer {
   id: string; name: string; email: string; phone: string;
@@ -222,12 +223,13 @@ export async function fetchAudit(entityId?: string): Promise<AuditEntry[]> {
   return res.ok ? (await res.json()).logs : [];
 }
 
-export async function fetchSettings(): Promise<{ blackouts: string[]; disabledZones: string[] }> {
+export interface AdminSettings { closures: Closure[]; closureDefault: string; disabledZones: string[] }
+export async function fetchSettings(): Promise<AdminSettings> {
   const res = await fetch("/api/admin/settings", { cache: "no-store" });
-  if (!res.ok) return { blackouts: [], disabledZones: [] };
+  if (!res.ok) return { closures: [], closureDefault: "", disabledZones: [] };
   return res.json();
 }
-export async function saveSettings(patch: { blackouts?: string[]; disabledZones?: string[] }): Promise<{ blackouts: string[]; disabledZones: string[] }> {
+export async function saveSettings(patch: { closures?: Closure[]; closureDefault?: string; disabledZones?: string[] }): Promise<AdminSettings> {
   const res = await fetch("/api/admin/settings", {
     method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch),
   });

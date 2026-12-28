@@ -1,6 +1,8 @@
 import { z } from "zod";
 import { isPlausiblePhone } from "@/server/phone";
 import { zText, zCode, zId, zPostcode, zEmail, zPhoneText } from "@/server/sanitize";
+import { closureDates, MAX_CLOSURE_DAYS, MAX_NOTICE_DAYS } from "@/lib/closures";
+import { isRealDate } from "@/server/order-time";
 
 // Every request body is validated here, and all free text is sanitised on the way in
 // (see server/sanitize.ts). Passwords are the one thing never altered.
@@ -109,7 +111,18 @@ export const bookingStatusSchema = z.object({
   notes: zText(300, { multiline: true }).optional(),
 });
 
+const closureSchema = z.object({
+  id: zId(24),
+  from: dateKey,
+  to: dateKey,
+  message: zText(400, { multiline: true }).default(""),
+  noticeDays: z.number().int().min(0).max(MAX_NOTICE_DAYS).default(0),
+}).refine((c) => isRealDate(c.from) && isRealDate(c.to), { message: "Pick real dates." })
+  .refine((c) => c.from <= c.to, { message: "The last closed day can't be before the first." })
+  .refine((c) => closureDates({ from: c.from, to: c.to }).length <= MAX_CLOSURE_DAYS, { message: `A closure can be at most ${MAX_CLOSURE_DAYS} days: add longer ones in parts.` });
+
 export const settingsSchema = z.object({
-  blackouts: z.array(dateKey).max(365).optional(),
+  closures: z.array(closureSchema).max(60).optional(),
+  closureDefault: zText(400, { multiline: true }).optional(),
   disabledZones: z.array(zId(10)).max(20).optional(),
 });

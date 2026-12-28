@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarX, Plus, Trash2, Bike, ShieldCheck, Clock, KeyRound, Save, Printer, Loader2 } from "lucide-react";
+import { Plus, Trash2, Bike, ShieldCheck, Clock, KeyRound, Save, Printer, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { SectionCard } from "@/components/admin/ui";
 import { OwnerTools } from "@/components/admin/owner-tools";
 import { LogoCard } from "@/components/admin/logo-card";
+import { ClosuresCard } from "@/components/admin/closures-card";
 import { CancelPolicyCard } from "@/components/admin/cancel-policy-card";
 import { ORDERING } from "@/lib/data/site";
 import { BOOKING_POLICY, MAX_ONLINE_PARTY } from "@/lib/data/tables";
@@ -19,10 +20,8 @@ import { gbp } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 export function SettingsView() {
-  const [blackouts, setBlackouts] = useState<string[]>([]);
   const [disabledZones, setDisabledZones] = useState<string[]>([]);
   const [zones, setZones] = useState<ZoneCfg[]>([]);
-  const [newDate, setNewDate] = useState("");
   const [maxMiles, setMaxMiles] = useState(6);
   const [delivery, setDelivery] = useState<DeliveryCfg>({ minOrder: 12, freeDeliveryOver: 25 });
   const [freeAmount, setFreeAmount] = useState(25); // remembered while free delivery is switched off
@@ -36,7 +35,7 @@ export function SettingsView() {
 
   useEffect(() => {
     Promise.all([fetchSettings(), fetchConfig()]).then(([s, c]) => {
-      setBlackouts(s.blackouts); setDisabledZones(s.disabledZones); setZones(c.zones); setMaxMiles(c.maxMiles ?? 6);
+      setDisabledZones(s.disabledZones); setZones(c.zones); setMaxMiles(c.maxMiles ?? 6);
       if (c.delivery) { setDelivery(c.delivery); if (c.delivery.freeDeliveryOver !== null) setFreeAmount(c.delivery.freeDeliveryOver); }
       setReady(true);
     });
@@ -63,16 +62,6 @@ export function SettingsView() {
   }
 
   if (!ready) return <div className="h-96 animate-pulse rounded-xl bg-muted" />;
-
-  async function addDate() {
-    if (!newDate || blackouts.includes(newDate)) return;
-    try {
-      const s = await saveSettings({ blackouts: [...blackouts, newDate].sort() });
-      setBlackouts(s.blackouts);
-      toast.success("Date closed for bookings and orders");
-      setNewDate("");
-    } catch (e) { toast.error((e as Error).message); }
-  }
 
   function updateZone(i: number, patch: Partial<ZoneCfg>) {
     setZones((z) => z.map((zz, idx) => (idx === i ? { ...zz, ...patch } : zz)));
@@ -116,24 +105,8 @@ export function SettingsView() {
       {/* Logo (owner only) */}
       <LogoCard />
 
-      {/* Blackout dates */}
-      <SectionCard title="Blackout dates" action={<CalendarX className="size-5 text-sambal" />}>
-        <p className="mb-4 text-sm text-muted-foreground">Close specific dates for online bookings (holidays, private events).</p>
-        <div className="flex flex-wrap items-end gap-3">
-          <div><Label htmlFor="bo-date">Add a date</Label><Input id="bo-date" type="date" value={newDate} onChange={(e) => setNewDate(e.target.value)} className="mt-1.5 h-11 w-48" /></div>
-          <Button className="h-11 gap-1.5" onClick={addDate} disabled={!newDate}><Plus className="size-4" /> Add</Button>
-        </div>
-        {blackouts.length > 0 ? (
-          <ul className="mt-4 flex flex-wrap gap-2">
-            {blackouts.map((d) => (
-              <li key={d} className="inline-flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-sm">
-                {new Date(d).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" })}
-                <button aria-label={`Remove ${d}`} onClick={async () => { try { const s = await saveSettings({ blackouts: blackouts.filter((x) => x !== d) }); setBlackouts(s.blackouts); toast("Date re-opened"); } catch (e) { toast.error((e as Error).message); } }} className="text-muted-foreground hover:text-sambal"><Trash2 className="size-3.5" /></button>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="mt-4 text-sm text-muted-foreground">No blackout dates.</p>}
-      </SectionCard>
+      {/* Closed days & holidays (with the customer pop-up) */}
+      <ClosuresCard />
 
       {/* Delivery zones CRUD */}
       <SectionCard title="Delivery zones" action={<Button size="sm" className="h-9 gap-1.5" onClick={saveZones}><Save className="size-4" /> Save zones</Button>}>
